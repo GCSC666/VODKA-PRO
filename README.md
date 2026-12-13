@@ -2,7 +2,7 @@
 
 **An image-quality-first, NVIDIA-focused build of VODKA.**
 
-VODKA PRO is a community build of [VODKA](https://github.com/skuza-oss/vodka), the standalone Windows x64 compatibility layer for Xbox Series titles. It runs the title from a copy you supply, and it is tuned for one thing: **near-reference image quality at a smooth frame rate on NVIDIA RTX hardware.**
+VODKA PRO is a community build of [VODKA](https://github.com/skuza-oss/vodka), the standalone Windows x64 compatibility layer for Xbox Series titles — currently GTA VI on Xbox Series X|S. It runs the title from a copy you supply, and it is tuned for one thing: **near-reference image quality at a smooth frame rate on NVIDIA RTX hardware.**
 
 Upstream VODKA optimises frame rate and VRAM first. VODKA PRO keeps that performance base and rebuilds the rendering path on top of it — full hardware ray tracing with ray-traced shadows, DLSS Ray Reconstruction fed straight from the game's own 6-MRT G-buffer, the stripped compute shaders restored, cloud and fog tile artefacts fixed, shadow cascades and tiled shadow shaders fixed, mip / LOD / far-field texture handling fixed, RenoDX HDR tone mapping, and 2×–4× frame generation — all shipped inside the official launcher, with a fully translated F10 settings menu and F9 performance HUD.
 
