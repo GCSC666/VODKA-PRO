@@ -46,7 +46,7 @@ Cargo.toml / Cargo.lock    # Rust 构建
 
 ### 3.2 摩尔纹：纱门、衣服与床单
 
-两件事，两个原因，互相不替代。
+两个不同的现象、两种不同的机制，互相不替代；两者都不是画面设置的问题。
 
 **背面细节（纱门 / 铁丝网 / 栅栏）——上游 [PR #242](https://github.com/skuza-oss/vodka/pull/242)。**
 RR 的 specular guide 在传给 environment BRDF 之前，把 signed normal-to-view dot product 提前 `saturate` 了，背面法线全被压成 0（90° 掠射角）。本版改成：

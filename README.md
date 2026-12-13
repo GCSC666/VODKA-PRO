@@ -38,7 +38,7 @@ DLSS-RR (dlssrr): first successful evaluation
 
 ### Moire: screen doors, cloth and bedding
 
-Two separate causes, found separately. They are not the same bug, and one fix does not cover the other.
+Two different artefacts with two different mechanisms — one fix does not cover the other. Neither of them is a picture-setting problem.
 
 **Back-facing detail (screen doors, mesh, fencing) — upstream [PR #242](https://github.com/skuza-oss/vodka/pull/242).** The signed normal-to-view dot product was being `saturate`d before it reached the environment BRDF, which collapses every back-facing normal to 0, i.e. a 90° grazing angle. This build keeps the sign at the call site and takes the absolute value inside the BRDF:
 
