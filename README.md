@@ -49,13 +49,17 @@ ndotv = max(saturate(abs(ndotv)), 0.12f);      // sanitise inside the BRDF
 
 Worth knowing the limit of that fix: for a front-facing surface `dot(n, -ray) > 0`, so `abs()` is a bitwise no-op. It repairs back-facing geometry only — it cannot fix cloth that faces the camera, which is why fabric kept its moire with #242 applied.
 
-**Cloth and bedding — the far-field LOD bias fix, confirmed in play.**
+**Cloth and bedding — three sharpening switches, confirmed in play.**
 
-Turning the F10 `远景修复` (far-field fix, `far_bias_fix`) **off** removes the cloth/bedding moire, and that one switch alone is enough — texture sharpening does not need to be touched.
+Turning off all three of these in the F10 `画面` page clears the cloth/bedding moire. This is confirmed in play, not a theory:
 
-Why: `LarpCity #1099` folds the console's secondary LOD bias (`LOD_BIAS_SEC`, signed 1.4 fixed point, −2.0…+1.9375) into the primary bias for every sampler, with no filter, anisotropy or distance gate, despite the option being named after *far* textures. It stacks on `mip_bias = auto` (`log2(render/display) − 1`, i.e. −2.000 at 4K Performance) and on the title's own sub −1 biases (below −1 on 33 of 87 samplers) — roughly −3…−4 mip levels, sampling far finer than the pixel footprint. It also **conflicts with texture sharpening**: RCAS rides on top of sampling that is already too sharp, and the weave beats against the pixel grid. Turning the far-field fix off resolves it; sharpening can stay at its default.
+- `超分锐化` — `upscaler_sharpening` → **off**
+- `纹理锐化（升采样补偿）` — `mip_bias` → **off**
+- `远景修复` — `far_bias_fix` → **off**
 
-`config/settings.ini` therefore ships `far_bias_fix = off`.
+Why: all three feed the same texture fetch. `mip_bias = auto` subtracts `log2(render/display) − 1`, i.e. −2.000 at 4K Performance. `LarpCity #1099` folds the console's secondary bias (`LOD_BIAS_SEC`, signed 1.4 fixed point, −2.0…+1.9375) into the primary bias for every sampler, with no filter, anisotropy or distance gate, despite the option being named after *far* textures. RCAS then sharpens what is already oversampled. Stacked, that puts cloth sampling 3–4 mip levels finer than the pixel footprint and the weave beats against the pixel grid. Remove the three and the beat has nothing to form on.
+
+`config/settings.ini` therefore ships all three off (`upscaler_sharpening = off`, `mip_bias = off`, `far_bias_fix = off`).
 
 Separately, and independently, the `dlssrr` specular guide now calls upstream `EnvBRDFApprox2` verbatim: `spec = env_brdf_approx(f0, r_out * r_out, ndotv)`, alpha = roughness², matrix constants and `bias *= saturate(f0.g * 50)` included, no `micro_occ`. The old fit fed linear roughness and left the guide ~a third dark on rough cloth (≈0.036 vs ≈0.051 specular albedo at roughness 0.7). That is a correctness fix for rough-surface specular reconstruction, not the moire cure.
 
@@ -88,10 +92,10 @@ Separately, and independently, the `dlssrr` specular guide now calls upstream `E
 | Item | What it does |
 | --- | --- |
 | `mip_bias` | F10-adjustable; `auto` derives bias from the render/display ratio; can be disabled |
-| Far-field fix | Folds the console secondary LOD bias (`LOD_BIAS_SEC`) into the primary bias, which PC D3D12 otherwise drops entirely. **Off in the shipped preset** — it conflicts with texture sharpening and produces cloth moire (see above). Toggle lives in F10 |
+| Far-field fix | Folds the console secondary LOD bias (`LOD_BIAS_SEC`) into the primary bias, which PC D3D12 otherwise drops entirely. **Off in the shipped preset** — it is one of the three stacked sharpening stages behind cloth moire (see above). Toggle lives in F10 |
 | Mip compaction | Keeps the mip store trim/compaction path, with the full pre-compaction path available when disabled |
 | AlphaTransmission mip | Mip1 / Mip25 generation restored through `restored.rs` |
-| Texture sharpening | F10 `upscaler_sharpener`, RCAS by default, mip bias `auto` |
+| Texture sharpening | F10 `upscaler_sharpening` (RCAS strength) and `mip_bias`; both **off** in the shipped preset |
 | Reflection alignment | 16-pixel alignment kept from 0.7.0, reducing horizontal streaks on reflective surfaces |
 
 ### RenoDX HDR
@@ -157,7 +161,7 @@ $env:LARP_FRAME_RATE = '60'
 
 In-game hotkeys: `F5` force on-foot · `F6` cursor lock · `F7` first person · `F8` vehicle camera auto-centre · `F9` performance HUD · `F10` settings menu · `Alt+Enter` borderless toggle.
 
-Recommended starting point in the F10 `画面` page: DLSS Performance or Quality, Ray Reconstruction **on**, preset **F**, frame generation 4×, RCAS sharpening, mip bias `auto`, far-field fix **off**, RenoDX HDR on.
+Recommended starting point in the F10 `画面` page: DLSS Performance or Quality, Ray Reconstruction **on**, preset **F**, frame generation 4×, upscaler sharpening **off**, mip bias **off**, far-field fix **off**, RenoDX HDR on.
 
 ---
 
@@ -171,7 +175,7 @@ Documented honestly rather than hidden, and inherited from the current code rath
 4. GI Ultra still shows coloured glow banding on some foliage; High GI is the recommended setting for now.
 5. Distant vegetation pop-in is reduced but not eliminated; larger grass distances and a lower small-object cull threshold help.
 6. DLSS5 NR, XeSS FG and multi-frame generation are package-level components, not part of the Rust build; keep their DLLs and configs together when moving the pack.
-7. Fabric moire is fixed by turning the far-field fix off, which the shipped preset already does. If it ever comes back, check `far_bias_fix` first — texture sharpening does not need to be changed.
+7. Fabric moire is fixed by turning off the three sharpening switches — upscaler sharpening, mip bias (texture sharpening) and the far-field fix — which the shipped preset already does. If it ever comes back, check those three first.
 
 ---
 

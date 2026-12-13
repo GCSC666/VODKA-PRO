@@ -58,13 +58,17 @@ ndotv = max(saturate(abs(ndotv)), 0.12f);      // BRDF 内部再取绝对值
 
 注意这条修复的边界：正面朝向镜头的表面 `dot(n, -ray) > 0`，`abs()` 与改动前逐位相同，等于空操作。它只治背面几何——所以衣服、床单在打了 #242 之后照样有纹。
 
-**衣服 / 床单——远景修复，游戏内实测确认。**
+**衣服 / 床单——关掉三个锐化开关，游戏内实测确认。**
 
-把 F10「远景修复」（`far_bias_fix`）**关掉**，衣服/床单的摩尔纹就消失，**只关这一个就够**，纹理锐化不用动。
+F10「画面」页把这三个都关掉，衣服/床单的摩尔纹就干净了，实测确认，不是推演：
 
-原因：`LarpCity #1099` 把主机的 secondary LOD bias（`LOD_BIAS_SEC`，有符号 1.4 定点，−2.0…+1.9375）无条件并进每个 sampler 的 primary bias——没有 filter 门控、没有各向异性门控、也没有距离门控，尽管名字写着「远景」。它叠在 `mip_bias = auto` 上（4K + DLSS Performance 下 `log2(0.5) − 1 = −2.000`），再叠上标题自己给 87 个 sampler 中 33 个写的 < −1 偏移，合计 −3…−4 级 mip，采样点比像素足迹细十几倍。它还**和纹理锐化冲突**：RCAS 锐化叠在已经过锐的采样上，织纹和像素网格产生拍频。关掉远景修复即可，锐化保持默认。
+- 「超分锐化」— `upscaler_sharpening` → **关**
+- 「纹理锐化（升采样补偿）」— `mip_bias` → **关**
+- 「远景修复」— `far_bias_fix` → **关**
 
-预设里因此写的是 `far_bias_fix = off`。
+原因：三个开关都作用在同一次纹理采样上。`mip_bias = auto` 先减掉 `log2(渲染/显示) − 1`（4K + DLSS Performance 下 = −2.000）；`LarpCity #1099` 再把主机的 secondary LOD bias（`LOD_BIAS_SEC`，有符号 1.4 定点，−2.0…+1.9375）无条件并进每个 sampler 的 primary bias——没有 filter、各向异性、距离门控，尽管名字写着「远景」；RCAS 再在已经过采样的画面上加锐。三者叠加，布料采样比像素足迹细 3–4 级 mip，织纹和像素网格打拍频。三个都关掉，拍频就没有形成的条件。
+
+预设里因此写的是 `upscaler_sharpening = off`、`mip_bias = off`、`far_bias_fix = off`。
 
 另有一处独立的正确性修正：`dlssrr` 的 specular guide 改为逐字调用上游 `EnvBRDFApprox2`（`spec = env_brdf_approx(f0, r_out * r_out, ndotv)`，alpha = roughness²，矩阵常数与 `bias *= saturate(f0.g * 50)` 一并照抄，去掉 `micro_occ`）。旧写法喂线性 roughness，roughness ≈0.7 的布料 guide 约暗三成（≈0.036 vs ≈0.051）。它修的是粗糙表面的高光重建，不是摩尔纹的解药。
 
@@ -85,10 +89,10 @@ ndotv = max(saturate(abs(ndotv)), 0.12f);      // BRDF 内部再取绝对值
 | 项目 | 内容 |
 |---|---|
 | `mip_bias` | F10 可调；`auto` 按渲染/显示比例计算；支持关闭 |
-| 远景修复 | 把主机采样器的 secondary LOD bias 并进 primary（PC 的 D3D12 本来就丢掉这个字段）。**出厂预设为关**——它和纹理锐化冲突，开着会出衣服细纹（见 3.2）。F10 有开关 |
+| 远景修复 | 把主机采样器的 secondary LOD bias 并进 primary（PC 的 D3D12 本来就丢掉这个字段）。**出厂预设为关**——它是叠出衣服细纹的三个锐化环节之一（见 3.2）。F10 有开关 |
 | mip compaction | 保留 mip store 的 trim/compaction 路径；关闭时走完整路径 |
 | AlphaTransmission | Mip1 / Mip25 恢复 |
-| 纹理锐化 | `upscaler_sharpener`，默认 RCAS |
+| 纹理锐化 | F10「超分锐化」`upscaler_sharpening` 与「纹理锐化（升采样补偿）」`mip_bias`，出厂均关 |
 
 ### 3.6 RenoDX HDR
 
@@ -108,7 +112,7 @@ ndotv = max(saturate(abs(ndotv)), 0.12f);      // BRDF 内部再取绝对值
 4. GI Ultra 彩色发光横条未解决，建议 GI 开高。
 5. 植被远距离弹入/消失减轻但未根除。
 6. DLSS5 NR / XeSS FG / MFG 属包级组件，不在 Rust 源码内。
-7. 布料摩尔纹：关掉远景修复即可（出厂预设已关）。若再现，先查 `far_bias_fix`，纹理锐化不用动。
+7. 布料摩尔纹：把三个锐化开关都关掉即可（超分锐化、纹理锐化/mip_bias、远景修复），出厂预设已全关。若再现，先查这三个。
 
 ## 5. 构建
 

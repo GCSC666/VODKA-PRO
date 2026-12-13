@@ -1,14 +1,14 @@
 # Changelog
 
-## VODKA PRO 0.7.0-pro.2 - Cloth moire and the far-field LOD bias fix
+## VODKA PRO 0.7.0-pro.2 - Cloth moire: turn off the three sharpening switches
 
 ### Fixed
-- Cloth / bedding moire: **confirmed in play** that turning the F10 `远景修复` (far-field fix, `far_bias_fix`) off removes it, and that one switch alone is enough. `LarpCity #1099` folds the console `LOD_BIAS_SEC` into every sampler with no filter, anisotropy or distance gate; stacked on `mip_bias = auto` (−2.000 at 4K Performance) and the title's own sub −1 biases it samples 3–4 mips too sharp. It also conflicts with texture sharpening — RCAS on top of over-sharp sampling is what beats against the pixel grid. Sharpening does not need to change.
+- Cloth / bedding moire: **confirmed in play** — turning off all three sharpening switches in the F10 `画面` page (`超分锐化 upscaler_sharpening`, `纹理锐化（升采样补偿） mip_bias`, `远景修复 far_bias_fix`) clears it. All three feed the same texture fetch: `mip_bias = auto` subtracts `log2(render/display) − 1` (−2.000 at 4K Performance); `LarpCity #1099` folds the console `LOD_BIAS_SEC` into every sampler with no filter, anisotropy or distance gate; RCAS then sharpens what is already oversampled. Stacked that is 3–4 mips finer than the pixel footprint, and the weave beats against the pixel grid. Leave any one on and the beat comes back.
 - Specular guide maths in the ported `dlssrr` unpacker (`crates/larp-gpu/src/dlssrr.rs`): replaced the hand-rolled Lazarov/Karis fit (linear roughness + `micro_occ`) with upstream `EnvBRDFApprox2`, called as `env_brdf_approx(f0, r_out * r_out, ndotv)`. At roughness ≈0.7 the old guide was about a third dark (≈0.036 vs ≈0.051 specular albedo) — a correctness fix for rough-surface specular reconstruction, separate from the moire cure.
 
 ### Changed
-- README (English and Chinese): the moire section now documents the confirmed far-field-fix cure and its conflict with texture sharpening, plus the exact limit of PR #242 — for front-facing cloth `abs()` is a bitwise no-op.
-- Setup preset refreshed from the current in-game picture and advanced picture pages (`far_bias_fix = off`, `mip_bias = auto`, `bvh_quality = ultra+`, RT shadows ultra, `rt_dynamic_shadows = on`, shadow alpha high).
+- README (English and Chinese): the moire section now documents the confirmed three-switch cure and why each stage contributes, plus the exact limit of PR #242 — for front-facing cloth `abs()` is a bitwise no-op.
+- Setup preset refreshed from the current in-game picture and advanced picture pages (`upscaler_sharpening = off`, `mip_bias = off`, `far_bias_fix = off`, `bvh_quality = ultra+`, RT shadows ultra, `rt_dynamic_shadows = on`, shadow alpha high).
 
 ## 0.7.0 - Camera controls, background saves and experimental Radeon support
 
