@@ -84,7 +84,7 @@ That is the whole fix, and it lives in the RR guide rather than in the picture p
 | Item | What it does |
 | --- | --- |
 | `mip_bias` | F10-adjustable; `auto` derives bias from the render/display ratio; can be disabled |
-| Far-field fix | Folds the console secondary LOD bias (`LOD_BIAS_SEC`) into the primary bias, which PC D3D12 otherwise drops entirely. Off in the shipped preset; toggle lives in F10 |
+| Far-field fix | Folds the console secondary LOD bias (`LOD_BIAS_SEC`) into the primary bias, which PC D3D12 otherwise drops entirely. Preset value follows the current in-game export; toggle lives in F10 |
 | Mip compaction | Keeps the mip store trim/compaction path, with the full pre-compaction path available when disabled |
 | AlphaTransmission mip | Mip1 / Mip25 generation restored through `restored.rs` |
 | Texture sharpening | F10 `upscaler_sharpener`, RCAS by default, mip bias `auto` |
@@ -153,7 +153,7 @@ $env:LARP_FRAME_RATE = '60'
 
 In-game hotkeys: `F5` force on-foot · `F6` cursor lock · `F7` first person · `F8` vehicle camera auto-centre · `F9` performance HUD · `F10` settings menu · `Alt+Enter` borderless toggle.
 
-Recommended starting point in the F10 `画面` page: DLSS Performance or Quality, Ray Reconstruction **on**, preset **F**, frame generation 4×, RCAS sharpening, mip bias `auto`, far-field fix **off**, RenoDX HDR on.
+Recommended starting point in the F10 `画面` page: DLSS Performance or Quality, Ray Reconstruction **on**, preset **F**, frame generation 4×, RCAS sharpening, mip bias `auto`, RenoDX HDR on.
 
 ---
 

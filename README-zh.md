@@ -81,7 +81,7 @@ ndotv = max(saturate(abs(ndotv)), 0.12f);      // BRDF 内部再取绝对值
 | 项目 | 内容 |
 |---|---|
 | `mip_bias` | F10 可调；`auto` 按渲染/显示比例计算；支持关闭 |
-| 远景修复 | 把主机采样器的 secondary LOD bias 并进 primary（PC 的 D3D12 本来就丢掉这个字段）。出厂预设为关，F10 有开关 |
+| 远景修复 | 把主机采样器的 secondary LOD bias 并进 primary（PC 的 D3D12 本来就丢掉这个字段）。预设按当前游戏导出取值，F10 有开关 |
 | mip compaction | 保留 mip store 的 trim/compaction 路径；关闭时走完整路径 |
 | AlphaTransmission | Mip1 / Mip25 恢复 |
 | 纹理锐化 | `upscaler_sharpener`，默认 RCAS |
