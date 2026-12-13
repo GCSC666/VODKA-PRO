@@ -576,21 +576,35 @@ void load_normal_roughness(int2 xy, bool use_rt, out float3 normal, out float ro
     roughness = saturate(1.0f - base.x);
 }
 
-// Lazarov / Karis / NVIDIA DLSS-RR pre-integrated EnvBRDF specular albedo,
-// with the title's own F90 specular micro-occlusion (saturate(16.5 * sum(f0)))
-// so low-F0 matte/crevice surfaces do not receive bright grazing Fresnel spikes.
-// Keep the signed view dot signed at the call site and take its magnitude here:
-// saturating a back-facing normal to zero collapses it to the grazing angle and
-// produces the bright screen-door moiré fixed in upstream VODKA PR #242.
-float3 env_brdf_approx(float3 f0, float roughness, float ndotv) {
-    ndotv = max(saturate(abs(ndotv)), 0.12f);
-    float4 c0 = float4(-1.0f, -0.0275f, -0.572f, 0.022f);
-    float4 c1 = float4( 1.0f,  0.0425f,  1.04f, -0.04f);
-    float4 r = roughness * c0 + c1;
-    float a004 = min(r.x * r.x, exp2(-9.28f * ndotv)) * r.x + r.y;
-    float2 ab = float2(-1.04f, 1.04f) * a004 + r.zw;
-    float micro_occ = saturate(16.5f * (f0.x + f0.y + f0.z));
-    return saturate(f0 * ab.x + ab.y * micro_occ);
+// Upstream VODKA `rr/convert.rs` EnvBRDFApprox2, restored verbatim: this is the
+// pre-integrated specular albedo the DLSS-RR denoiser is tuned against.
+// The earlier Lazarov/Karis fit here took *linear* roughness and added a
+// hand-rolled `micro_occ` term, which darkened the specular guide on rough
+// dielectrics (cloth, bed sheets, foliage). With the guide too dark, RR
+// demodulates far more specular than the surface actually carries and
+// re-modulates the fabric weave as bright moire.
+// NoV stays signed at the call site and takes its magnitude here: saturating a
+// back-facing normal to zero collapses it to the grazing angle (upstream PR #242).
+float3 env_brdf_approx(float3 f0, float alpha, float ndotv) {
+    ndotv = saturate(abs(ndotv));
+    float4 X;
+    X.x = 1.0f;
+    X.y = ndotv;
+    X.z = ndotv * ndotv;
+    X.w = ndotv * X.z;
+    float4 Y;
+    Y.x = 1.0f;
+    Y.y = alpha;
+    Y.z = alpha * alpha;
+    Y.w = alpha * Y.z;
+    float2x2 M1 = float2x2(0.99044f, -1.28514f, 1.29678f, -0.755907f);
+    float3x3 M2 = float3x3(1.0f, 2.92338f, 59.4188f, 20.3225f, -27.0302f, 222.592f, 121.563f, 626.13f, 316.627f);
+    float2x2 M3 = float2x2(0.0365463f, 3.32707f, 9.0632f, -9.04756f);
+    float3x3 M4 = float3x3(1.0f, 3.59685f, -1.36772f, 9.04401f, -16.3174f, 9.22949f, 5.56589f, 19.7886f, -20.2123f);
+    float bias = dot(mul(M1, X.xy), Y.xy) * rcp(dot(mul(M2, X.xyw), Y.xyw));
+    float scale = dot(mul(M3, X.xy), Y.xy) * rcp(dot(mul(M4, X.xzw), Y.xyw));
+    bias *= saturate(f0.g * 50.0f);
+    return mad(f0, max(0.0f, scale), max(0.0f, bias));
 }
 
 // Zero is the invalid/far background sentinel for both depth conventions.
@@ -711,7 +725,7 @@ void main(uint3 dtid : SV_DispatchThreadID) {
     float3 spec = f0;
     if ((Flags & 64u) != 0u && (Flags & 4u) != 0u && max(f0.x, max(f0.y, f0.z)) > 1e-4f) {
         float ndotv = dot(n_out, -ray_dir);
-        spec = env_brdf_approx(f0, r_out, ndotv);
+        spec = env_brdf_approx(f0, r_out * r_out, ndotv);
     }
 
     // Keep the title's finite center hit. Only a missing hit on a glossy surface

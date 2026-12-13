@@ -36,18 +36,26 @@ DLSS-RR (dlssrr): first reflection dispatch captured
 DLSS-RR (dlssrr): first successful evaluation
 ```
 
-### Screen-door / fabric moire fix
+### Moire: screen doors, cloth and bedding
 
-Ray Reconstruction was turning fine semi-transparent high-frequency detail — screen doors, mesh, cloth, clothing trims — into bright moire. The cause sits in the specular guide: the signed normal-to-view dot product was being `saturate`d before it reached the environment BRDF, which collapses every back-facing normal to 0, i.e. a 90° grazing angle.
+Two separate causes, found separately. They are not the same bug, and one fix does not cover the other.
 
-This build keeps the signed dot at the call site and takes the absolute value inside the BRDF:
+**Back-facing detail (screen doors, mesh, fencing) — upstream [PR #242](https://github.com/skuza-oss/vodka/pull/242).** The signed normal-to-view dot product was being `saturate`d before it reached the environment BRDF, which collapses every back-facing normal to 0, i.e. a 90° grazing angle. This build keeps the sign at the call site and takes the absolute value inside the BRDF:
 
 ```hlsl
 float ndotv = dot(n_out, -ray_dir);            // keep the sign
 ndotv = max(saturate(abs(ndotv)), 0.12f);      // sanitise inside the BRDF
 ```
 
-This is the same fix as upstream [PR #242](https://github.com/skuza-oss/vodka/pull/242); the rewritten `dlssrr` unpacker had dropped it.
+Worth knowing the limit of that fix: for a front-facing surface `dot(n, -ray) > 0`, so `abs()` is a bitwise no-op. It repairs back-facing geometry only — it cannot fix cloth that faces the camera, which is why fabric kept its moire with #242 applied.
+
+**Cloth and bedding — two causes on our side.**
+
+1. *The specular guide maths had diverged from upstream.* The ported `dlssrr` unpacker used a hand-rolled Lazarov/Karis fit fed **linear** roughness plus an extra `micro_occ` term, while upstream `crates/larp-gpu/src/rr/convert.rs` calls `EnvBRDFApprox2` with `alpha = roughness²`. At roughness ≈0.7 the guide came out roughly a third dark (specular albedo ≈0.036 vs ≈0.051), the denoiser demodulates colour by that guide, and a dark guide inflates the colour's specular content — so weave and normal-map detail were amplified into bright moire. The unpacker now calls upstream `EnvBRDFApprox2` verbatim: `spec = env_brdf_approx(f0, r_out * r_out, ndotv)`, matrix constants and `bias *= saturate(f0.g * 50)` included, no `micro_occ`.
+
+2. *LOD bias stacking — the decisive one.* `LarpCity #1099` ("far-field fix") folds the console's secondary LOD bias (`LOD_BIAS_SEC`, signed 1.4 fixed point, −2.0…+1.9375) into the primary bias, and does it unconditionally: no filter gate, no anisotropy gate, no distance gate, despite the option being named after *far* textures. PC D3D12 has no secondary-bias field, so on console that value only participates in narrow sampling cases; here it becomes a constant offset on every sampler, cloth included. It stacks on `mip_bias = auto`, which at 4K + DLSS Performance is already `log2(0.5) − 1 = −2.000`, and on the title's own biases, which sit below −1 on 33 of 87 samplers. A total near −3…−4 mip levels samples far finer than the pixel footprint, and the weave pattern beats against the pixel grid.
+
+Measured rather than assumed: with the same binary and the same shaders, switching the F10 `远景修复` (far-field fix) toggle off removed the cloth moire. The shipped Setup preset therefore writes `far_bias_fix = off` with `mip_bias = auto`.
 
 ### Full ray tracing and ray-traced shadows
 
@@ -78,7 +86,7 @@ This is the same fix as upstream [PR #242](https://github.com/skuza-oss/vodka/pu
 | Item | What it does |
 | --- | --- |
 | `mip_bias` | F10-adjustable; `auto` derives bias from the render/display ratio; can be disabled |
-| Far-field fix | Merges the console secondary LOD bias into the primary bias in signed range, so distant textures stop going soft; toggle in F10 if it misbehaves |
+| Far-field fix | Folds the console secondary LOD bias (`LOD_BIAS_SEC`) into the primary bias. **Off in the shipped preset**: on PC it has no filter, anisotropy or distance gate and stacks with `mip_bias = auto`, pushing cloth sampling 3–4 mips too sharp (see the moire section). Toggle lives in F10 |
 | Mip compaction | Keeps the mip store trim/compaction path, with the full pre-compaction path available when disabled |
 | AlphaTransmission mip | Mip1 / Mip25 generation restored through `restored.rs` |
 | Texture sharpening | F10 `upscaler_sharpener`, RCAS by default, mip bias `auto` |
@@ -147,7 +155,7 @@ $env:LARP_FRAME_RATE = '60'
 
 In-game hotkeys: `F5` force on-foot · `F6` cursor lock · `F7` first person · `F8` vehicle camera auto-centre · `F9` performance HUD · `F10` settings menu · `Alt+Enter` borderless toggle.
 
-Recommended starting point in the F10 `画面` page: DLSS Performance or Quality, Ray Reconstruction **on**, preset **F**, frame generation 4×, RCAS sharpening, mip bias `auto`, far-field fix on, RenoDX HDR on.
+Recommended starting point in the F10 `画面` page: DLSS Performance or Quality, Ray Reconstruction **on**, preset **F**, frame generation 4×, RCAS sharpening, mip bias `auto`, far-field fix **off**, RenoDX HDR on.
 
 ---
 
@@ -161,7 +169,7 @@ Documented honestly rather than hidden, and inherited from the current code rath
 4. GI Ultra still shows coloured glow banding on some foliage; High GI is the recommended setting for now.
 5. Distant vegetation pop-in is reduced but not eliminated; larger grass distances and a lower small-object cull threshold help.
 6. DLSS5 NR, XeSS FG and multi-frame generation are package-level components, not part of the Rust build; keep their DLLs and configs together when moving the pack.
-7. Fabric moire is fixed at the RR guide level. If you still see it, it is a texture-level or DLSS-level issue rather than this fix.
+7. Fabric moire is addressed by the two causes in the moire section above, and the shipped preset turns `far_bias_fix` off. If it ever comes back, check that far-field fix is off and that `mip_bias` is not set to a stronger negative offset than `auto`.
 
 ---
 

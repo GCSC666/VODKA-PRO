@@ -1,5 +1,15 @@
 # Changelog
 
+## VODKA PRO 0.7.0-pro.2 - Moire root cause, specular guide correction
+
+### Fixed
+- Specular guide maths in the ported `dlssrr` unpacker (`crates/larp-gpu/src/dlssrr.rs`): replaced the hand-rolled Lazarov/Karis fit (linear roughness + `micro_occ`) with upstream `EnvBRDFApprox2`, called as `env_brdf_approx(f0, r_out * r_out, ndotv)`. At roughness ≈0.7 the old guide was about a third dark (≈0.036 vs ≈0.051 specular albedo), which the denoiser's colour demodulation turned into amplified weave detail.
+- Cloth / bedding moire: the decisive cause was the LOD bias stack. `LarpCity #1099` folds the console's `LOD_BIAS_SEC` into every sampler unconditionally (no filter, anisotropy or distance gate), on top of `mip_bias = auto` (`log2(render/display) − 1`, i.e. −2.000 at 4K Performance) and the title's own biases (below −1 on 33 of 87 samplers). The shipped Setup preset now writes `far_bias_fix = off` with `mip_bias = auto`; `config/settings.ini` carries the measured-good in-game export.
+
+### Changed
+- README (English and Chinese) documents the two separate moire causes: PR #242 covers back-facing geometry only (`abs()` is a bitwise no-op for front-facing cloth), while cloth needed the guide maths correction plus the bias stack fix.
+- Setup preset refreshed from the current in-game picture and advanced picture pages (`bvh_quality = ultra+`, RT shadows ultra, `rt_dynamic_shadows = on`, shadow alpha high).
+
 ## 0.7.0 - Camera controls, background saves and experimental Radeon support
 
 ### Camera and launcher
