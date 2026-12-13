@@ -1,5 +1,15 @@
 # Changelog
 
+## VODKA PRO 0.7.0-pro.2 - Moire root cause, specular guide correction
+
+### Fixed
+- Specular guide maths in the ported `dlssrr` unpacker (`crates/larp-gpu/src/dlssrr.rs`): replaced the hand-rolled Lazarov/Karis fit (linear roughness + `micro_occ`) with upstream `EnvBRDFApprox2`, called as `env_brdf_approx(f0, r_out * r_out, ndotv)`. At roughness ≈0.7 the old guide was about a third dark (≈0.036 vs ≈0.051 specular albedo), which the denoiser's colour demodulation turned into amplified weave detail.
+- Cloth / bedding moire: same cause, now fixed at the source. The picture-page options often blamed for it (texture sharpening / RCAS, far-field fix) were exercised during the investigation and are unrelated — they neither cause it nor cure it. `config/settings.ini` is the current in-game export for Setup, not part of the fix.
+
+### Changed
+- README (English and Chinese) documents the one real cause and the exact limit of PR #242: for front-facing cloth `abs()` is a bitwise no-op, so `dlssrr`'s specular guide maths was the fault. Picture-page options are explicitly marked unrelated.
+- Setup preset refreshed from the current in-game picture and advanced picture pages (`far_bias_fix = off`, `mip_bias = auto`, `bvh_quality = ultra+`, RT shadows ultra, `rt_dynamic_shadows = on`, shadow alpha high).
+
 ## 0.7.0 - Camera controls, background saves and experimental Radeon support
 
 ### Camera and launcher

@@ -44,18 +44,25 @@ Cargo.toml / Cargo.lock    # Rust 构建
 | 阴影 | `rr_shadow.rs`：RR 开启时跳过游戏自带空间阴影 mask 滤波 |
 | 日志 | `6-MRT denoiser ready state`、`6-MRT G-buffer noted`、`first reflection dispatch captured`、`first successful evaluation` |
 
-### 3.2 PR #242：布料/衣服摩尔纹修复
+### 3.2 摩尔纹：纱门、衣服与床单
 
-RR 的 specular guide 在传给 environment BRDF 之前，把 signed normal-to-view dot product 提前 `saturate` 了，背面法线全被压成 0（90° 掠射角），于是纱门/布料类高频细节出现明亮摩尔纹。
+两件事，两个原因，互相不替代。
 
-本版改成：
+**背面细节（纱门 / 铁丝网 / 栅栏）——上游 [PR #242](https://github.com/skuza-oss/vodka/pull/242)。**
+RR 的 specular guide 在传给 environment BRDF 之前，把 signed normal-to-view dot product 提前 `saturate` 了，背面法线全被压成 0（90° 掠射角）。本版改成：
 
 ```hlsl
 float ndotv = dot(n_out, -ray_dir);            // 调用处保留 signed dot
 ndotv = max(saturate(abs(ndotv)), 0.12f);      // BRDF 内部再取绝对值
 ```
 
-文件：`crates/larp-gpu/src/dlssrr.rs`。这是上游 PR #242 的同一修复，新 `dlssrr` 路径之前漏了它。
+注意这条修复的边界：正面朝向镜头的表面 `dot(n, -ray) > 0`，`abs()` 与改动前逐位相同，等于空操作。它只治背面几何——所以衣服、床单在打了 #242 之后照样有纹。
+
+**衣服 / 床单——specular guide 的 BRDF 数学。**
+
+1. *guide 的数学跟上游不一致。* 移植的 `dlssrr` unpacker 用的是手写 Lazarov/Karis 拟合，喂**线性 roughness**，还额外加了 `micro_occ`；上游 `crates/larp-gpu/src/rr/convert.rs` 用的是 `EnvBRDFApprox2`，`alpha = roughness²`。roughness ≈0.7 时 guide 算出来大约暗三成（specular albedo ≈0.036 vs ≈0.051）。降噪器靠这个 guide 做颜色解调，guide 偏暗就会把颜色里的高光成分放大，布料织纹与 normal map 的细节于是被放大成亮纹。本版改为逐字调用上游 `EnvBRDFApprox2`：`spec = env_brdf_approx(f0, r_out * r_out, ndotv)`，矩阵常数与 `bias *= saturate(f0.g * 50)` 一并照抄，去掉 `micro_occ`。
+
+以上即是全部修复，它落在 RR 的 guide 层，不在画面页：纹理锐化（RCAS / `upscaler_sharpener`）与远景修复（`far_bias_fix`）都试过，**与这个纹路没有任何关系**——既不是原因，也不是解法，也解释不了“为什么只在开 RR 时出现”。`config/settings.ini` 只是当前画面设置的原样导出，与修复本身无关。
 
 ### 3.3 LARP-RT 光追 / 光追阴影
 
@@ -74,7 +81,7 @@ ndotv = max(saturate(abs(ndotv)), 0.12f);      // BRDF 内部再取绝对值
 | 项目 | 内容 |
 |---|---|
 | `mip_bias` | F10 可调；`auto` 按渲染/显示比例计算；支持关闭 |
-| 远景修复 | 把主机采样器的 secondary LOD bias 按有符号范围合并进 primary；F10 有开关 |
+| 远景修复 | 把主机采样器的 secondary LOD bias 并进 primary（PC 的 D3D12 本来就丢掉这个字段）。出厂预设为关，F10 有开关 |
 | mip compaction | 保留 mip store 的 trim/compaction 路径；关闭时走完整路径 |
 | AlphaTransmission | Mip1 / Mip25 恢复 |
 | 纹理锐化 | `upscaler_sharpener`，默认 RCAS |
@@ -97,7 +104,7 @@ ndotv = max(saturate(abs(ndotv)), 0.12f);      // BRDF 内部再取绝对值
 4. GI Ultra 彩色发光横条未解决，建议 GI 开高。
 5. 植被远距离弹入/消失减轻但未根除。
 6. DLSS5 NR / XeSS FG / MFG 属包级组件，不在 Rust 源码内。
-7. 布料摩尔纹已在 RR guide 层修复；若仍有，属纹理级或 DLSS 级问题。
+7. 布料摩尔纹由 3.2 的 guide 数学修复解决；纹理锐化、远景修复等画面项与它无关，排查中已排除。
 
 ## 5. 构建
 

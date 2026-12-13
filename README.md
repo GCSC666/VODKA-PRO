@@ -36,18 +36,24 @@ DLSS-RR (dlssrr): first reflection dispatch captured
 DLSS-RR (dlssrr): first successful evaluation
 ```
 
-### Screen-door / fabric moire fix
+### Moire: screen doors, cloth and bedding
 
-Ray Reconstruction was turning fine semi-transparent high-frequency detail — screen doors, mesh, cloth, clothing trims — into bright moire. The cause sits in the specular guide: the signed normal-to-view dot product was being `saturate`d before it reached the environment BRDF, which collapses every back-facing normal to 0, i.e. a 90° grazing angle.
+Two separate causes, found separately. They are not the same bug, and one fix does not cover the other.
 
-This build keeps the signed dot at the call site and takes the absolute value inside the BRDF:
+**Back-facing detail (screen doors, mesh, fencing) — upstream [PR #242](https://github.com/skuza-oss/vodka/pull/242).** The signed normal-to-view dot product was being `saturate`d before it reached the environment BRDF, which collapses every back-facing normal to 0, i.e. a 90° grazing angle. This build keeps the sign at the call site and takes the absolute value inside the BRDF:
 
 ```hlsl
 float ndotv = dot(n_out, -ray_dir);            // keep the sign
 ndotv = max(saturate(abs(ndotv)), 0.12f);      // sanitise inside the BRDF
 ```
 
-This is the same fix as upstream [PR #242](https://github.com/skuza-oss/vodka/pull/242); the rewritten `dlssrr` unpacker had dropped it.
+Worth knowing the limit of that fix: for a front-facing surface `dot(n, -ray) > 0`, so `abs()` is a bitwise no-op. It repairs back-facing geometry only — it cannot fix cloth that faces the camera, which is why fabric kept its moire with #242 applied.
+
+**Cloth and bedding — the specular guide maths.**
+
+1. *The guide maths had diverged from upstream.* The ported `dlssrr` unpacker used a hand-rolled Lazarov/Karis fit fed **linear** roughness plus an extra `micro_occ` term, while upstream `crates/larp-gpu/src/rr/convert.rs` calls `EnvBRDFApprox2` with `alpha = roughness²`. At roughness ≈0.7 the guide came out roughly a third dark (specular albedo ≈0.036 vs ≈0.051), the denoiser demodulates colour by that guide, and a dark guide inflates the colour's specular content — so weave and normal-map detail were amplified into bright moire. The unpacker now calls upstream `EnvBRDFApprox2` verbatim: `spec = env_brdf_approx(f0, r_out * r_out, ndotv)`, matrix constants and `bias *= saturate(f0.g * 50)` included, no `micro_occ`.
+
+That is the whole fix, and it lives in the RR guide rather than in the picture page. Texture sharpening (`upscaler_sharpener`, RCAS) and the far-field fix (`far_bias_fix`) were both exercised during the investigation and are **unrelated** — they neither cause this nor cure it, and neither explains why the artefact only appears with Ray Reconstruction on. `config/settings.ini` carries the current in-game export so Setup can reproduce the picture; the picture options play no part in the fix.
 
 ### Full ray tracing and ray-traced shadows
 
@@ -78,7 +84,7 @@ This is the same fix as upstream [PR #242](https://github.com/skuza-oss/vodka/pu
 | Item | What it does |
 | --- | --- |
 | `mip_bias` | F10-adjustable; `auto` derives bias from the render/display ratio; can be disabled |
-| Far-field fix | Merges the console secondary LOD bias into the primary bias in signed range, so distant textures stop going soft; toggle in F10 if it misbehaves |
+| Far-field fix | Folds the console secondary LOD bias (`LOD_BIAS_SEC`) into the primary bias, which PC D3D12 otherwise drops entirely. Off in the shipped preset; toggle lives in F10 |
 | Mip compaction | Keeps the mip store trim/compaction path, with the full pre-compaction path available when disabled |
 | AlphaTransmission mip | Mip1 / Mip25 generation restored through `restored.rs` |
 | Texture sharpening | F10 `upscaler_sharpener`, RCAS by default, mip bias `auto` |
@@ -147,7 +153,7 @@ $env:LARP_FRAME_RATE = '60'
 
 In-game hotkeys: `F5` force on-foot · `F6` cursor lock · `F7` first person · `F8` vehicle camera auto-centre · `F9` performance HUD · `F10` settings menu · `Alt+Enter` borderless toggle.
 
-Recommended starting point in the F10 `画面` page: DLSS Performance or Quality, Ray Reconstruction **on**, preset **F**, frame generation 4×, RCAS sharpening, mip bias `auto`, far-field fix on, RenoDX HDR on.
+Recommended starting point in the F10 `画面` page: DLSS Performance or Quality, Ray Reconstruction **on**, preset **F**, frame generation 4×, RCAS sharpening, mip bias `auto`, far-field fix **off**, RenoDX HDR on.
 
 ---
 
@@ -161,7 +167,7 @@ Documented honestly rather than hidden, and inherited from the current code rath
 4. GI Ultra still shows coloured glow banding on some foliage; High GI is the recommended setting for now.
 5. Distant vegetation pop-in is reduced but not eliminated; larger grass distances and a lower small-object cull threshold help.
 6. DLSS5 NR, XeSS FG and multi-frame generation are package-level components, not part of the Rust build; keep their DLLs and configs together when moving the pack.
-7. Fabric moire is fixed at the RR guide level. If you still see it, it is a texture-level or DLSS-level issue rather than this fix.
+7. Fabric moire is fixed by the RR guide maths described above. The picture-page options (texture sharpening, far-field fix) are unrelated to it and were ruled out during the investigation.
 
 ---
 
